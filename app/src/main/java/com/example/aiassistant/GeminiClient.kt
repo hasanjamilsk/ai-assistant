@@ -7,7 +7,7 @@ import java.net.URL
 
 object GeminiClient {
 
-    private const val MODEL = "gemini-2.5-flash"
+    private const val MODEL = "gemini-flash-latest"
 
     private val systemPrompt = """
 You control an Android phone for the user. You get the user's spoken command, the current screen contents, and the history of steps already done.
