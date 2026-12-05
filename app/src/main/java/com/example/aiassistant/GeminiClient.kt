@@ -60,7 +60,7 @@ Do exactly one step per reply. Never enter passwords or make payments.
         )
 
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent?key=$apiKey")
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
