@@ -7,6 +7,8 @@ import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -23,7 +25,9 @@ class AssistantService : AccessibilityService() {
     private lateinit var button: TextView
     private lateinit var params: WindowManager.LayoutParams
     private var recognizer: SpeechRecognizer? = null
+    private var alwaysOn = false
     private var listening = false
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -77,7 +81,7 @@ class AssistantService : AccessibilityService() {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) startListening()
+                    if (!moved) toggle()
                 }
             }
             true
@@ -86,15 +90,37 @@ class AssistantService : AccessibilityService() {
         wm.addView(button, params)
     }
 
-    private fun setIdle() {
+    private fun toggle() {
+        if (alwaysOn) {
+            alwaysOn = false
+            handler.removeCallbacksAndMessages(null)
+            recognizer?.cancel()
+            listening = false
+            button.text = "🎤"
+            Toast.makeText(this, "শোনা বন্ধ", Toast.LENGTH_SHORT).show()
+        } else {
+            alwaysOn = true
+            Toast.makeText(this, "শোনা চালু, বলো", Toast.LENGTH_SHORT).show()
+            startListening()
+        }
+    }
+
+    private fun scheduleNext(delayMs: Long) {
         listening = false
-        button.text = "🎤"
+        if (alwaysOn) {
+            button.text = "🎧"
+            handler.postDelayed({ if (alwaysOn) startListening() }, delayMs)
+        } else {
+            button.text = "🎤"
+        }
     }
 
     private fun startListening() {
-        if (listening) return
+        if (listening || !alwaysOn) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "ভয়েস সার্ভিস নেই", Toast.LENGTH_LONG).show()
+            alwaysOn = false
+            button.text = "🎤"
             return
         }
         val lang = getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -104,17 +130,24 @@ class AssistantService : AccessibilityService() {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             recognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
-                    setIdle()
                     val text = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull() ?: return
-                    val msg = AppLauncher.open(this@AssistantService, text)
-                    Toast.makeText(this@AssistantService, "$text → $msg", Toast.LENGTH_SHORT).show()
+                        ?.firstOrNull()
+                    if (text != null) {
+                        val msg = AppLauncher.open(this@AssistantService, text)
+                        Toast.makeText(this@AssistantService, "$text → $msg", Toast.LENGTH_SHORT).show()
+                    }
+                    scheduleNext(1500)
                 }
 
                 override fun onError(error: Int) {
-                    setIdle()
-                    Toast.makeText(this@AssistantService, "শুনতে পারিনি, আবার চাপো", Toast.LENGTH_SHORT).show()
+                    // কিছু শোনা না গেলে চুপচাপ আবার শোনা শুরু
+                    val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500L else 600L
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        alwaysOn = false
+                        Toast.makeText(this@AssistantService, "মাইকের অনুমতি দাও", Toast.LENGTH_LONG).show()
+                    }
+                    scheduleNext(delay)
                 }
 
                 override fun onReadyForSpeech(params: Bundle?) {}
@@ -144,6 +177,8 @@ class AssistantService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        alwaysOn = false
+        handler.removeCallbacksAndMessages(null)
         try {
             wm.removeView(button)
         } catch (e: Exception) {
