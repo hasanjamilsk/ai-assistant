@@ -64,7 +64,6 @@ Do exactly one step per reply. Never enter passwords or make payments.
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("x-goog-api-key", apiKey)
             conn.connectTimeout = 15000
             conn.readTimeout = 30000
             conn.doOutput = true
