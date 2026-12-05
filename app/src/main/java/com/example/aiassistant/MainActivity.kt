@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
             RecognizerIntent.EXTRA_LANGUAGE_MODEL,
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
         )
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "বলো...")
         try {
             startActivityForResult(intent, 100)
