@@ -73,7 +73,7 @@ Do exactly one step per reply. Never enter passwords or make payments.
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val resp = stream.bufferedReader().use { it.readText() }
             if (code !in 200..299) {
-                return JSONObject().put("action", "cannot").put("say", "Gemini error $code")
+                return JSONObject().put("action", "cannot").put("say", "Gemini error $code " + resp.take(120))
             }
 
             val text = JSONObject(resp)
