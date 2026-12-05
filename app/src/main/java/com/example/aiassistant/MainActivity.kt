@@ -8,8 +8,11 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -20,8 +23,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var resultText: TextView
     private lateinit var langButton: Button
 
-    private fun lang(): String =
-        getSharedPreferences("settings", Context.MODE_PRIVATE).getString("lang", "en-US") ?: "en-US"
+    private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private fun lang(): String = prefs().getString("lang", "en-US") ?: "en-US"
 
     private fun langLabel(): String =
         if (lang() == "bn-BD") "ভাষা: বাংলা (চাপলে ইংরেজি হবে)" else "Language: English (tap for Bangla)"
@@ -38,26 +42,41 @@ class MainActivity : AppCompatActivity() {
         title.textSize = 24f
 
         val talkButton = Button(this)
-        talkButton.text = "🎤 কথা বলো"
-        talkButton.textSize = 22f
+        talkButton.text = "🎤 কথা বলো (শুধু অ্যাপ খোলা)"
         talkButton.setOnClickListener { startListening() }
 
         resultText = TextView(this)
         resultText.text = "বলো: open YouTube"
-        resultText.textSize = 18f
-        resultText.setPadding(0, 32, 0, 32)
+        resultText.textSize = 16f
+        resultText.setPadding(0, 24, 0, 24)
 
         langButton = Button(this)
         langButton.text = langLabel()
         langButton.setOnClickListener {
             val next = if (lang() == "bn-BD") "en-US" else "bn-BD"
-            getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("lang", next).apply()
+            prefs().edit().putString("lang", next).apply()
             langButton.text = langLabel()
         }
 
+        val keyLabel = TextView(this)
+        keyLabel.text = "Gemini API key (এটা দিলে পুরো ফোন চালাবে):"
+        keyLabel.setPadding(0, 24, 0, 0)
+
+        val keyInput = EditText(this)
+        keyInput.hint = "এখানে key বসাও"
+        keyInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyInput.setText(prefs().getString("api_key", ""))
+
+        val saveButton = Button(this)
+        saveButton.text = "Key সেভ করো"
+        saveButton.setOnClickListener {
+            prefs().edit().putString("api_key", keyInput.text.toString().trim()).apply()
+            Toast.makeText(this, "সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+        }
+
         val info = TextView(this)
-        info.text = "ইউটিউব বা অন্য অ্যাপে থেকেও ব্যবহার করতে নিচের বাটনে গিয়ে AI Assistant চালু করো। তখন স্ক্রিনে ভাসমান 🎤 বাটন আসবে।"
-        info.setPadding(0, 32, 0, 16)
+        info.text = "অন্য অ্যাপে থেকে ব্যবহার করতে নিচের বাটনে গিয়ে AI Assistant চালু করো। তখন স্ক্রিনে ভাসমান 🎤 আসবে। চাপলে 🎧 হবে, তখন যা বলবে তাই করবে।"
+        info.setPadding(0, 24, 0, 16)
 
         val accessButton = Button(this)
         accessButton.text = "Accessibility সেটিংস খোলো"
@@ -66,12 +85,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(title)
-        layout.addView(talkButton)
-        layout.addView(resultText)
-        layout.addView(langButton)
+        layout.addView(keyLabel)
+        layout.addView(keyInput)
+        layout.addView(saveButton)
         layout.addView(info)
         layout.addView(accessButton)
-        setContentView(layout)
+        layout.addView(langButton)
+        layout.addView(talkButton)
+        layout.addView(resultText)
+
+        val scroll = ScrollView(this)
+        scroll.addView(layout)
+        setContentView(scroll)
 
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
