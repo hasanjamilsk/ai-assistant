@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
@@ -22,17 +21,47 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var resultText: TextView
 
-    private val apps = listOf(
-        listOf("টিকটক", "tiktok", "টিক টক") to "com.zhiliaoapp.musically",
-        listOf("ইউটিউব", "youtube", "ইউ টিউব") to "com.google.android.youtube",
-        listOf("ফেসবুক", "facebook") to "com.facebook.katana",
-        listOf("মেসেঞ্জার", "messenger") to "com.facebook.orca",
-        listOf("হোয়াটসঅ্যাপ", "whatsapp", "হোয়াটস অ্যাপ") to "com.whatsapp",
-        listOf("ক্রোম", "chrome", "ব্রাউজার") to "com.android.chrome",
-        listOf("ক্যামেরা", "camera") to "android.media.action.STILL_IMAGE_CAMERA",
-        listOf("সেটিংস", "settings") to "settings",
-        listOf("ইনস্টাগ্রাম", "instagram") to "com.instagram.android",
-        listOf("টেলিগ্রাম", "telegram") to "org.telegram.messenger"
+    private val fillerWords = listOf(
+        "ওপেন", "খোলো", "খুলো", "চালু", "করো", "কর", "দাও", "অ্যাপ", "এপ", "টা", "টি",
+        "open", "launch", "start", "app", "please"
+    )
+
+    private val banglaToEnglish = mapOf(
+        "ফ্রী ফায়ার" to "free fire",
+        "ফ্রি ফায়ার" to "free fire",
+        "টিকটক" to "tiktok",
+        "টিক টক" to "tiktok",
+        "ইউটিউব" to "youtube",
+        "ইউ টিউব" to "youtube",
+        "ফেসবুক" to "facebook",
+        "মেসেঞ্জার" to "messenger",
+        "হোয়াটসঅ্যাপ" to "whatsapp",
+        "হোয়াটস অ্যাপ" to "whatsapp",
+        "ইনস্টাগ্রাম" to "instagram",
+        "টেলিগ্রাম" to "telegram",
+        "ক্রোম" to "chrome",
+        "ক্যামেরা" to "camera",
+        "সেটিংস" to "settings",
+        "গ্যালারি" to "gallery",
+        "গ্যালারী" to "gallery",
+        "গুগল" to "google",
+        "জিমেইল" to "gmail",
+        "ম্যাপ" to "maps",
+        "ম্যাপস" to "maps",
+        "ক্যালকুলেটর" to "calculator",
+        "ঘড়ি" to "clock",
+        "ফোন" to "phone",
+        "মেসেজ" to "messages",
+        "পাবজি" to "pubg",
+        "বিকাশ" to "bkash",
+        "নগদ" to "nagad",
+        "স্পটিফাই" to "spotify",
+        "নেটফ্লিক্স" to "netflix",
+        "ইমো" to "imo",
+        "লাইকি" to "likee",
+        "স্ন্যাপচ্যাট" to "snapchat",
+        "টুইটার" to "twitter",
+        "ডিসকর্ড" to "discord"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         talkButton.setOnClickListener { startListening() }
 
         resultText = TextView(this)
-        resultText.text = "বলো: টিকটক খোলো, ইউটিউব খোলো..."
+        resultText.text = "যেকোনো অ্যাপের নাম বলো, যেমন: ফ্রী ফায়ার ওপেন"
         resultText.textSize = 18f
         resultText.setPadding(0, 32, 0, 32)
 
@@ -112,36 +141,78 @@ class MainActivity : AppCompatActivity() {
             val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (spoken != null) {
                 resultText.text = "তুমি বললে: $spoken"
-                handleCommand(spoken.lowercase(Locale.ROOT))
+                handleCommand(spoken)
             }
         }
+    }
+
+    private fun cleanName(command: String): String {
+        var name = command.lowercase(Locale.ROOT)
+        for ((bn, en) in banglaToEnglish) {
+            name = name.replace(bn, en)
+        }
+        for (w in fillerWords) {
+            name = name.replace(w, " ")
+        }
+        return name.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun normalize(s: String): String {
+        return s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9\\u0980-\\u09FF]"), "")
     }
 
     private fun handleCommand(command: String) {
-        for ((names, target) in apps) {
-            if (names.any { command.contains(it) }) {
-                openTarget(target)
-                return
-            }
+        val wanted = cleanName(command)
+        if (wanted.isEmpty()) {
+            resultText.text = resultText.text.toString() + "\n\nঅ্যাপের নাম বুঝতে পারিনি।"
+            return
         }
-        resultText.text = resultText.text.toString() + "\n\nএই কমান্ড এখনো বুঝি না।"
-    }
 
-    private fun openTarget(target: String) {
-        try {
-            val intent = when (target) {
-                "settings" -> Intent(Settings.ACTION_SETTINGS)
-                "android.media.action.STILL_IMAGE_CAMERA" -> Intent(target)
-                else -> packageManager.getLaunchIntentForPackage(target)
+        if (wanted == "settings") {
+            startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val installed = packageManager.queryIntentActivities(launcherIntent, 0)
+
+        val wantedNorm = normalize(wanted)
+        var bestPackage: String? = null
+        var bestLabel = ""
+        var bestScore = 0
+
+        for (info in installed) {
+            val label = info.loadLabel(packageManager).toString()
+            val labelNorm = normalize(label)
+            if (labelNorm.isEmpty()) continue
+
+            var score = 0
+            if (labelNorm == wantedNorm) {
+                score = 100
+            } else if (labelNorm.contains(wantedNorm) || wantedNorm.contains(labelNorm)) {
+                score = 60 + minOf(labelNorm.length, wantedNorm.length)
+            } else {
+                val words = wanted.split(" ").filter { it.length > 1 }
+                val hits = words.count { labelNorm.contains(normalize(it)) }
+                if (hits > 0) score = 20 + hits * 10
             }
-            if (intent == null) {
-                resultText.text = resultText.text.toString() + "\n\nঅ্যাপটা এই ফোনে ইনস্টল নেই।"
+
+            if (score > bestScore) {
+                bestScore = score
+                bestPackage = info.activityInfo.packageName
+                bestLabel = label
+            }
+        }
+
+        if (bestPackage != null && bestScore >= 30) {
+            val launch = packageManager.getLaunchIntentForPackage(bestPackage)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                resultText.text = resultText.text.toString() + "\n\nখুলছি: $bestLabel"
+                startActivity(launch)
                 return
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
-        } catch (e: Exception) {
-            resultText.text = resultText.text.toString() + "\n\nখুলতে পারিনি।"
         }
+        resultText.text = resultText.text.toString() + "\n\n\"$wanted\" নামে কোনো অ্যাপ খুঁজে পাইনি।"
     }
 }
