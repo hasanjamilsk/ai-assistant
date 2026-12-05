@@ -3,8 +3,8 @@ package com.example.aiassistant
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
-import android.graphics.PixelFormat
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -12,12 +12,14 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Locale
 
 class AssistantService : AccessibilityService() {
 
@@ -25,13 +27,18 @@ class AssistantService : AccessibilityService() {
     private lateinit var button: TextView
     private lateinit var params: WindowManager.LayoutParams
     private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
     private var alwaysOn = false
     private var listening = false
+    private var busy = false
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var agent: PhoneAgent
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppLauncher.load(this)
+        agent = PhoneAgent(this)
+        tts = TextToSpeech(this) { }
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         button = TextView(this)
@@ -90,6 +97,17 @@ class AssistantService : AccessibilityService() {
         wm.addView(button, params)
     }
 
+    private fun toast(s: String) {
+        handler.post { Toast.makeText(this, s, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun speak(s: String) {
+        if (s.isBlank()) return
+        val bn = s.any { it in '\u0980'..'\u09FF' }
+        tts?.language = if (bn) Locale("bn", "BD") else Locale.US
+        tts?.speak(s, TextToSpeech.QUEUE_FLUSH, null, "say")
+    }
+
     private fun toggle() {
         if (alwaysOn) {
             alwaysOn = false
@@ -97,10 +115,10 @@ class AssistantService : AccessibilityService() {
             recognizer?.cancel()
             listening = false
             button.text = "🎤"
-            Toast.makeText(this, "শোনা বন্ধ", Toast.LENGTH_SHORT).show()
+            toast("শোনা বন্ধ")
         } else {
             alwaysOn = true
-            Toast.makeText(this, "শোনা চালু, বলো", Toast.LENGTH_SHORT).show()
+            toast("শোনা চালু, বলো")
             startListening()
         }
     }
@@ -108,7 +126,7 @@ class AssistantService : AccessibilityService() {
     private fun scheduleNext(delayMs: Long) {
         listening = false
         if (alwaysOn) {
-            button.text = "🎧"
+            button.text = if (busy) "⏳" else "🎧"
             handler.postDelayed({ if (alwaysOn) startListening() }, delayMs)
         } else {
             button.text = "🎤"
@@ -117,8 +135,12 @@ class AssistantService : AccessibilityService() {
 
     private fun startListening() {
         if (listening || !alwaysOn) return
+        if (busy) {
+            scheduleNext(1000)
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this, "ভয়েস সার্ভিস নেই", Toast.LENGTH_LONG).show()
+            toast("ভয়েস সার্ভিস নেই")
             alwaysOn = false
             button.text = "🎤"
             return
@@ -133,19 +155,15 @@ class AssistantService : AccessibilityService() {
                     val text = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
-                    if (text != null) {
-                        val msg = AppLauncher.open(this@AssistantService, text)
-                        Toast.makeText(this@AssistantService, "$text → $msg", Toast.LENGTH_SHORT).show()
-                    }
+                    if (text != null) runCommand(text)
                     scheduleNext(1500)
                 }
 
                 override fun onError(error: Int) {
-                    // কিছু শোনা না গেলে চুপচাপ আবার শোনা শুরু
                     val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500L else 600L
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         alwaysOn = false
-                        Toast.makeText(this@AssistantService, "মাইকের অনুমতি দাও", Toast.LENGTH_LONG).show()
+                        toast("মাইকের অনুমতি দাও")
                     }
                     scheduleNext(delay)
                 }
@@ -164,12 +182,68 @@ class AssistantService : AccessibilityService() {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
 
         listening = true
         button.text = "🎧"
         recognizer?.startListening(intent)
+    }
+
+    private fun runCommand(command: String) {
+        val key = getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getString("api_key", "")?.trim().orEmpty()
+
+        if (key.isEmpty()) {
+            val msg = AppLauncher.open(this, command)
+            toast("$command → $msg")
+            return
+        }
+
+        busy = true
+        toast("বুঝছি: $command")
+        Thread {
+            val history = ArrayList<String>()
+            var lastSay = ""
+            try {
+                for (step in 1..12) {
+                    if (!alwaysOn) break
+                    Thread.sleep(if (step == 1) 300 else 1200)
+                    val screen = agent.readScreen()
+                    val r = GeminiClient.nextStep(key, command, screen, history) ?: break
+                    val action = r.optString("action")
+                    val target = r.optString("target")
+                    val text = r.optString("text")
+                    val say = r.optString("say")
+                    if (say.isNotBlank()) lastSay = say
+
+                    var ok = true
+                    when (action) {
+                        "open_app" -> {
+                            val m = AppLauncher.open(this, "open $target")
+                            ok = m.startsWith("খুলছি")
+                            Thread.sleep(1500)
+                        }
+                        "tap" -> ok = agent.tap(target)
+                        "type" -> ok = agent.type(target, text)
+                        "scroll_down" -> ok = agent.scroll(true)
+                        "scroll_up" -> ok = agent.scroll(false)
+                        "back" -> ok = agent.back()
+                        "home" -> ok = agent.home()
+                        "done", "cannot" -> {
+                            speak(if (say.isNotBlank()) say else lastSay)
+                            if (action == "cannot") toast(say)
+                            break
+                        }
+                        else -> break
+                    }
+                    history.add("$step. $action $target $text -> " + (if (ok) "ok" else "failed"))
+                }
+            } catch (e: Exception) {
+                toast("সমস্যা হয়েছে")
+            }
+            busy = false
+        }.start()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -184,6 +258,7 @@ class AssistantService : AccessibilityService() {
         } catch (e: Exception) {
         }
         recognizer?.destroy()
+        tts?.shutdown()
         super.onDestroy()
     }
 }
